@@ -15,3 +15,7 @@ Doit être servi en HTTPS (Netlify) pour accéder aux capteurs. Sur iPhone, appu
 Bruitages « cheval au trot » et « cheval qui galope » de Soundz Paradize (YouTube), licence Creative Commons Attribution.
 
 Chaque mp3 contient sa boucle 3 fois : la page boucle sur la copie du milieu, ce qui rend la jonction indépendante du blanc ajouté par l'encodeur mp3.
+
+## Crédit icône
+
+Cheval issu de Noto Emoji (Google), licence Apache 2.0.
