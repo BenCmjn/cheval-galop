@@ -6,44 +6,81 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Cheval Galop</title>
 <style>
-  :root{--bg:#1b1410;--fg:#f6ead8;--acc:#e08a3c;--mut:#9c8b78}
+  :root{--bg:#1b1410;--fg:#f6ead8;--acc:#e08a3c;--mut:#9c8b78;--panel:#271d16;--line:#4a3a2d}
   *{box-sizing:border-box}
+  html,body{height:100%}
   body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg);
-       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:24px 18px;gap:18px}
-  h1{margin:0;font-size:22px}
-  #go{width:180px;height:180px;border-radius:50%;border:none;background:var(--acc);color:#1b1410;
-      font-size:22px;font-weight:700}
-  #go.on{background:#5a3d27;color:var(--fg)}
-  #mode{font-size:42px;font-weight:800;min-height:52px}
-  .row{width:100%;max-width:420px}
+       display:flex;flex-direction:column;min-height:100dvh}
+  header{display:flex;justify-content:space-between;align-items:center;
+         padding:max(16px,env(safe-area-inset-top)) 16px 0}
+  h1{margin:0;font-size:17px;font-weight:600;color:var(--mut)}
+  .icon-btn{width:44px;height:44px;display:grid;place-items:center;border:none;border-radius:50%;
+            background:none;color:var(--mut);padding:0}
+  .icon-btn:active{background:var(--panel)}
+  main{flex:1;display:grid;place-items:center;padding:16px}
+  #go{width:220px;height:220px;border-radius:50%;border:3px solid var(--acc);background:transparent;color:var(--acc);
+      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+      font:inherit;transition:background .2s,color .2s;-webkit-tap-highlight-color:transparent}
+  #go.on{background:var(--acc);color:var(--bg)}
+  #onoff{font-size:44px;font-weight:800;letter-spacing:.04em;line-height:1}
+  #mode{font-size:15px;font-weight:600;text-transform:lowercase;opacity:.85}
+  #mode:empty{display:none}
+
+  /* Réglages : panneau qui monte du bas */
+  #sheet{position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:center;
+         background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s}
+  #sheet.open{opacity:1;pointer-events:auto}
+  .panel{width:100%;max-width:480px;max-height:90dvh;overflow:auto;background:var(--panel);
+         border-radius:18px 18px 0 0;padding:16px 16px max(20px,env(safe-area-inset-bottom));
+         display:flex;flex-direction:column;gap:18px;transform:translateY(24px);transition:transform .2s}
+  #sheet.open .panel{transform:none}
+  .panel-head{display:flex;justify-content:space-between;align-items:center}
+  .panel-head h2{margin:0;font-size:17px}
   .row label{display:flex;justify-content:space-between;font-size:14px;color:var(--mut)}
-  input[type=range]{width:100%}
-  #dbg{font:12px ui-monospace,monospace;color:var(--mut);white-space:pre;width:100%;max-width:420px}
-  .btns{display:flex;gap:10px}
+  input[type=range]{width:100%;accent-color:var(--acc)}
+  .btns{display:flex;flex-wrap:wrap;gap:10px}
+  .btns button{padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--fg);font:inherit;font-size:14px}
+  #dbg{font:12px ui-monospace,monospace;color:var(--mut);white-space:pre}
   .credit{margin:0;font-size:12px;color:var(--mut)}
-  .btns{flex-wrap:wrap;justify-content:center}
-  .btns button{padding:10px 14px;border-radius:10px;border:1px solid var(--mut);background:none;color:var(--fg)}
 </style>
 </head>
 <body>
-<h1>🐴 Cheval Galop</h1>
-<button id="go">Démarrer</button>
-<div id="mode">—</div>
+<header>
+  <h1>Cheval Galop</h1>
+  <button class="icon-btn" id="openSet" aria-label="Réglages">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/>
+      <circle cx="9" cy="7" r="2.3" fill="var(--bg)"/><circle cx="15" cy="17" r="2.3" fill="var(--bg)"/>
+    </svg>
+  </button>
+</header>
 
-<div class="row"><label>Sensibilité <span id="sensV"></span></label>
-  <input id="sens" type="range" min="5" max="80" value="10"></div>
-<div class="row"><label>Vitesse de passage au galop <span id="spdV"></span></label>
-  <input id="spd" type="range" min="4" max="20" value="10"></div>
-<div class="row"><label>Volume <span id="volV"></span></label>
-  <input id="vol" type="range" min="0" max="100" value="100"></div>
+<main>
+  <button id="go" aria-pressed="false"><span id="onoff">OFF</span><span id="mode"></span></button>
+</main>
 
-<div class="btns">
-  <button id="tTrot">Test trot</button>
-  <button id="tGal">Test galop</button>
-  <button id="snd">Son : enregistré</button>
+<div id="sheet" aria-hidden="true">
+  <div class="panel" role="dialog" aria-label="Réglages">
+    <div class="panel-head"><h2>Réglages</h2>
+      <button class="icon-btn" id="closeSet" aria-label="Fermer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="row"><label>Sensibilité <span id="sensV"></span></label>
+      <input id="sens" type="range" min="5" max="80" value="10"></div>
+    <div class="row"><label>Vitesse de passage au galop <span id="spdV"></span></label>
+      <input id="spd" type="range" min="4" max="20" value="10"></div>
+    <div class="row"><label>Volume <span id="volV"></span></label>
+      <input id="vol" type="range" min="0" max="100" value="100"></div>
+    <div class="btns">
+      <button id="tTrot">Test trot</button>
+      <button id="tGal">Test galop</button>
+      <button id="snd">Son : enregistré</button>
+    </div>
+    <div id="dbg"></div>
+    <p class="credit">Sons : Soundz Paradize (CC BY)</p>
+  </div>
 </div>
-<div id="dbg"></div>
-<p class="credit">Sons : Soundz Paradize (CC BY)</p>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -196,7 +233,7 @@ function tick(){
     else driveLoops(running ? mode : '—', loopVol(), freq());
   }
   const shown = test ? test.mode : mode;
-  $('mode').textContent = (running||test) ? (shown==='—' ? '🐴 à l\'arrêt' : (shown==='GALOP'?'🏇 GALOP':'🐎 TROT')) : '—';
+  $('mode').textContent = (running||test) ? (shown==='GALOP' ? 'galop' : shown==='TROT' ? 'trot' : 'à l\'arrêt') : '';
   const k = shown==='GALOP' ? 'GALOP' : 'TROT', v = voices && voices[k];
   $('dbg').textContent =
     `amplitude : ${amp.toFixed(0)} °/s\nvitesse   : ${freq().toFixed(2)} balanc./s\n` +
@@ -216,15 +253,22 @@ document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState=
 $('go').onclick = async ()=>{
   initAudio(); await ctx.resume();
   if(running){ running=false; window.removeEventListener('devicemotion', onMotion); lock?.release(); lock=null;
-    stopVoices(); $('go').textContent='Démarrer'; $('go').classList.remove('on'); return; }
+    stopVoices(); setOn(false); return; }
   if(typeof DeviceMotionEvent!=='undefined' && DeviceMotionEvent.requestPermission){   // iPhone
     const p = await DeviceMotionEvent.requestPermission().catch(()=>'denied');
     if(p!=='granted'){ alert('Autorise l\'accès aux mouvements pour que ça marche.'); return; }
   }
   window.addEventListener('devicemotion', onMotion);
   running=true; keepAwake();
-  $('go').textContent='Arrêter'; $('go').classList.add('on');
+  setOn(true);
 };
+function setOn(on){ $('onoff').textContent = on ? 'ON' : 'OFF'; $('go').classList.toggle('on', on); $('go').setAttribute('aria-pressed', on); }
+
+/* ---------- Panneau de réglages ---------- */
+function showSettings(open){ $('sheet').classList.toggle('open', open); $('sheet').setAttribute('aria-hidden', !open); }
+$('openSet').onclick  = ()=>showSettings(true);
+$('closeSet').onclick = ()=>showSettings(false);
+$('sheet').onclick = e=>{ if(e.target.id==='sheet') showSettings(false); };
 async function runTest(m){
   initAudio(); await ctx.resume();
   if(useLoops()){ test = { mode:m, until: performance.now()/1000 + 3 }; return; }

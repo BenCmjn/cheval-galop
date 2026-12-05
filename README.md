@@ -1,4 +1,4 @@
-# Cheval Galop 🐴
+# Cheval Galop
 
 Page web qui transforme un téléphone fixé sous un cheval à bascule en générateur de bruits de sabots.
 
@@ -8,7 +8,7 @@ Page web qui transforme un téléphone fixé sous un cheval à bascule en géné
 - Bouton « Son » pour revenir aux sabots synthétisés (comparaison)
 - Écran maintenu allumé (Wake Lock)
 
-Doit être servi en HTTPS (Netlify) pour accéder aux capteurs. Sur iPhone, appuyer sur « Démarrer » et autoriser l'accès aux mouvements.
+Doit être servi en HTTPS (Netlify) pour accéder aux capteurs. Sur iPhone, appuyer sur le gros bouton (OFF → ON) et autoriser l'accès aux mouvements.
 
 ## Crédits sons
 
