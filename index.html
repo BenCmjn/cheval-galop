@@ -20,6 +20,8 @@
   input[type=range]{width:100%}
   #dbg{font:12px ui-monospace,monospace;color:var(--mut);white-space:pre;width:100%;max-width:420px}
   .btns{display:flex;gap:10px}
+  .credit{margin:0;font-size:11px;color:var(--mut)}
+  .btns{flex-wrap:wrap;justify-content:center}
   .btns button{padding:10px 14px;border-radius:10px;border:1px solid var(--mut);background:none;color:var(--fg)}
 </style>
 </head>
@@ -38,19 +40,22 @@
 <div class="btns">
   <button id="tTrot">Test trot</button>
   <button id="tGal">Test galop</button>
+  <button id="snd">Son : enregistré</button>
 </div>
 <div id="dbg"></div>
+<p class="credit">Sons : Soundz Paradize (CC BY)</p>
 
 <script>
 const $ = id => document.getElementById(id);
 let ctx, master, noiseBuf;
-const S = { sens:25, spd:1.0, vol:0.9 };
+const S = { sens:25, spd:1.0, vol:0.9, synth:false };
+const STOP_AFTER = 1.0;            // s sans passage → arrêt
 function bindSlider(id, fmt, set){ const el=$(id); const f=()=>{set(+el.value); $(id+'V').textContent=fmt(+el.value)}; el.oninput=f; f(); }
 bindSlider('sens', v=>v+'°/s', v=>S.sens=v);
 bindSlider('spd',  v=>(v/10).toFixed(1)+' balanc./s', v=>S.spd=v/10);
 bindSlider('vol',  v=>v+'%', v=>{S.vol=v/100; if(master) master.gain.value=S.vol;});
 
-/* ---------- Audio : sabots synthétisés ---------- */
+/* ---------- Audio : contexte ---------- */
 function initAudio(){
   if(ctx) return;
   if(navigator.audioSession) try{ navigator.audioSession.type='playback'; }catch(e){}
@@ -58,7 +63,72 @@ function initAudio(){
   master = ctx.createGain(); master.gain.value = S.vol; master.connect(ctx.destination);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate*0.2, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  loadLoops();
 }
+
+/* ---------- Audio : boucles enregistrées ---------- */
+// Chaque mp3 contient la boucle 3 fois : on boucle sur la copie du milieu,
+// ainsi le blanc ajouté par l'encodeur mp3 ne tombe jamais sur la jonction.
+const LOOPS = {
+  TROT:  { url:'sounds/trot.mp3',  len: 95328/48000 },   // 4 foulées
+  GALOP: { url:'sounds/galop.mp3', len:147744/48000 },   // 6 foulées
+};
+const RATE_SPAN = 0.15;            // vitesse de lecture : ±15 %
+let loopsState = 'chargement…', voices = null, ampG = null;
+async function loadLoops(){
+  try{
+    await Promise.all(Object.values(LOOPS).map(async L=>{
+      const data = await (await fetch(L.url)).arrayBuffer();
+      L.buf = await new Promise((ok,ko)=>ctx.decodeAudioData(data, ok, ko));
+    }));
+    loopsState = 'ok';
+  }catch(e){ loopsState = 'erreur (synthé utilisé)'; }
+}
+const useLoops = () => !S.synth && loopsState==='ok';
+
+function startVoices(){
+  if(voices || !useLoops()) return;
+  ampG = ctx.createGain(); ampG.gain.value = 0; ampG.connect(master);
+  voices = {};
+  for(const k in LOOPS){
+    const L = LOOPS[k], src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = L.buf; src.loop = true; src.loopStart = L.len; src.loopEnd = 2*L.len;
+    g.gain.value = 0; src.connect(g).connect(ampG); src.start(0, L.len);
+    voices[k] = { src, g, on:0, rate:1 };
+  }
+  voices.vol = 0;
+}
+function stopVoices(){
+  if(!voices) return;
+  const t = ctx.currentTime;
+  ampG.gain.setTargetAtTime(0, t, 0.08);
+  for(const k in LOOPS) voices[k].src.stop(t+0.5);
+  voices = null;
+}
+// Place la vitesse dans la plage du mode → lecture de 0,85 à 1,15.
+// Trot : de 50 % à 100 % du seuil de galop. Galop : de 100 % à 180 % du seuil.
+function loopRate(f, k){
+  const lo = k==='GALOP' ? S.spd : S.spd*0.5, hi = k==='GALOP' ? S.spd*1.8 : S.spd;
+  const x = Math.max(0, Math.min(1, (f-lo)/(hi-lo)));
+  return 1 - RATE_SPAN + 2*RATE_SPAN*x;
+}
+// N'envoie une nouvelle consigne que si elle change vraiment (évite d'empiler les automations).
+function aim(param, obj, key, val, tau){
+  if(Math.abs(obj[key]-val) < 0.02) return;
+  obj[key] = val; param.setTargetAtTime(val, ctx.currentTime, tau);
+}
+function driveLoops(mode, vol, f){
+  if(mode==='—' && !voices) return;
+  startVoices(); if(!voices) return;
+  for(const k in LOOPS){
+    const v = voices[k];
+    aim(v.g.gain, v, 'on', k===mode ? 1 : 0, mode==='—' ? 0.25 : 0.13);   // fondu enchaîné ~0,4 s, extinction ~0,7 s
+    aim(v.src.playbackRate, v, 'rate', loopRate(f, k), 0.3);
+  }
+  aim(ampG.gain, voices, 'vol', mode==='—' ? 0 : vol, 0.35);   // lissé : pas de pompage à chaque balancement
+}
+
+/* ---------- Audio : sabots synthétisés (mode « synthé ») ---------- */
 function clop(t, vel){
   vel = Math.max(0.05, Math.min(1, vel));
   const n = ctx.createBufferSource(); n.buffer = noiseBuf;
@@ -83,7 +153,7 @@ function gallopBeat(period, vel){
 
 /* ---------- Détection du balancement ---------- */
 const lp=[0,0,0], energy=[0,0,0];
-let sign=0, lastPos=0, lastCross=0, periods=[], mode='—', amp=0, running=false;
+let sign=0, lastPos=0, lastCross=0, periods=[], mode='—', amp=0, running=false, test=null;
 
 function onMotion(e){
   const r = e.rotationRate; if(!r) return;
@@ -93,16 +163,17 @@ function onMotion(e){
   const s = lp[dom]; amp = energy[dom];
   const now = performance.now()/1000, thr = S.sens;
   const vel = Math.min(1, amp/(thr*4));
+  const synth = !useLoops();
 
   if(s > thr && sign <= 0){            // passage avant
     sign = 1; lastCross = now;
     if(lastPos){ const P=now-lastPos; if(P>0.25 && P<3){ periods.push(P); if(periods.length>6) periods.shift(); } }
     lastPos = now;
     updateMode();
-    if(mode==='GALOP') gallopBeat(avg(periods)||0.8, vel); else trotBeat(vel);
+    if(synth){ if(mode==='GALOP') gallopBeat(avg(periods)||0.8, vel); else trotBeat(vel); }
   } else if(s < -thr && sign >= 0){    // passage arrière
     sign = -1; lastCross = now;
-    if(mode!=='GALOP') trotBeat(vel*0.85);
+    if(synth && mode!=='GALOP') trotBeat(vel*0.85);
   }
 }
 const avg = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : 0;
@@ -114,15 +185,27 @@ function updateMode(){
   else if(mode==='GALOP' && f < S.spd*0.85) mode='TROT';
   else if(mode==='—') mode='TROT';
 }
+const loopVol = () => Math.min(1, amp/(S.sens*3));   // le volume suit l'amplitude
 function tick(){
   const now = performance.now()/1000;
-  if(running && now-lastCross > 1.5){ mode='—'; periods=[]; lastPos=0; }   // arrêt
-  $('mode').textContent = running ? (mode==='—' ? '🐴 à l\'arrêt' : (mode==='GALOP'?'🏇 GALOP':'🐎 TROT')) : '—';
+  if(running && now-lastCross > STOP_AFTER){ mode='—'; periods=[]; lastPos=0; }   // arrêt
+  if(test && now > test.until) test = null;
+  if(ctx){
+    if(!useLoops()) stopVoices();
+    else if(test) driveLoops(test.mode, 0.9, test.mode==='GALOP' ? S.spd*1.4 : S.spd*0.75);
+    else driveLoops(running ? mode : '—', loopVol(), freq());
+  }
+  const shown = test ? test.mode : mode;
+  $('mode').textContent = (running||test) ? (shown==='—' ? '🐴 à l\'arrêt' : (shown==='GALOP'?'🏇 GALOP':'🐎 TROT')) : '—';
+  const k = shown==='GALOP' ? 'GALOP' : 'TROT', v = voices && voices[k];
   $('dbg').textContent =
-    `amplitude : ${amp.toFixed(0)} °/s\nvitesse   : ${freq().toFixed(2)} balanc./s`;
+    `amplitude : ${amp.toFixed(0)} °/s\nvitesse   : ${freq().toFixed(2)} balanc./s\n` +
+    (useLoops() ? `lecture   : x${(v?v.rate:1).toFixed(2)} · volume ${Math.round((voices?voices.vol:0)*100)} %`
+                : `son       : synthé${S.synth ? '' : ' — boucles : '+loopsState}`);
   requestAnimationFrame(tick);
 }
 tick();
+initAudio();   // charge et décode les sons dès l'ouverture ; le contexte reste en pause jusqu'au premier appui
 
 /* ---------- Écran allumé ---------- */
 let lock=null;
@@ -133,7 +216,7 @@ document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState=
 $('go').onclick = async ()=>{
   initAudio(); await ctx.resume();
   if(running){ running=false; window.removeEventListener('devicemotion', onMotion); lock?.release(); lock=null;
-    $('go').textContent='Démarrer'; $('go').classList.remove('on'); return; }
+    stopVoices(); $('go').textContent='Démarrer'; $('go').classList.remove('on'); return; }
   if(typeof DeviceMotionEvent!=='undefined' && DeviceMotionEvent.requestPermission){   // iPhone
     const p = await DeviceMotionEvent.requestPermission().catch(()=>'denied');
     if(p!=='granted'){ alert('Autorise l\'accès aux mouvements pour que ça marche.'); return; }
@@ -142,8 +225,15 @@ $('go').onclick = async ()=>{
   running=true; keepAwake();
   $('go').textContent='Arrêter'; $('go').classList.add('on');
 };
-$('tTrot').onclick = async ()=>{ initAudio(); await ctx.resume(); for(let i=0;i<6;i++) setTimeout(()=>trotBeat(0.8), i*350); };
-$('tGal').onclick  = async ()=>{ initAudio(); await ctx.resume(); for(let i=0;i<4;i++) setTimeout(()=>gallopBeat(0.7,0.9), i*700); };
+async function runTest(m){
+  initAudio(); await ctx.resume();
+  if(useLoops()){ test = { mode:m, until: performance.now()/1000 + 3 }; return; }
+  if(m==='TROT') for(let i=0;i<6;i++) setTimeout(()=>trotBeat(0.8), i*350);
+  else for(let i=0;i<4;i++) setTimeout(()=>gallopBeat(0.7,0.9), i*700);
+}
+$('tTrot').onclick = ()=>runTest('TROT');
+$('tGal').onclick  = ()=>runTest('GALOP');
+$('snd').onclick = ()=>{ S.synth=!S.synth; $('snd').textContent = 'Son : '+(S.synth?'synthé':'enregistré'); };
 </script>
 </body>
 </html>
