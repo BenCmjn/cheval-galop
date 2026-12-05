@@ -31,11 +31,11 @@
 <div id="mode">—</div>
 
 <div class="row"><label>Sensibilité <span id="sensV"></span></label>
-  <input id="sens" type="range" min="5" max="80" value="25"></div>
+  <input id="sens" type="range" min="5" max="80" value="10"></div>
 <div class="row"><label>Vitesse de passage au galop <span id="spdV"></span></label>
   <input id="spd" type="range" min="4" max="20" value="10"></div>
 <div class="row"><label>Volume <span id="volV"></span></label>
-  <input id="vol" type="range" min="0" max="100" value="90"></div>
+  <input id="vol" type="range" min="0" max="100" value="100"></div>
 
 <div class="btns">
   <button id="tTrot">Test trot</button>
@@ -48,7 +48,7 @@
 <script>
 const $ = id => document.getElementById(id);
 let ctx, master, noiseBuf;
-const S = { sens:25, spd:1.0, vol:0.9, synth:false };
+const S = { sens:10, spd:1.0, vol:1.0, synth:false };
 const STOP_AFTER = 1.0;            // s sans passage → arrêt
 function bindSlider(id, fmt, set){ const el=$(id); const f=()=>{set(+el.value); $(id+'V').textContent=fmt(+el.value)}; el.oninput=f; f(); }
 bindSlider('sens', v=>v+'°/s', v=>S.sens=v);
