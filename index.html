@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Cheval Galop</title>
+<style>
+  :root{--bg:#1b1410;--fg:#f6ead8;--acc:#e08a3c;--mut:#9c8b78}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg);
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:24px 18px;gap:18px}
+  h1{margin:0;font-size:22px}
+  #go{width:180px;height:180px;border-radius:50%;border:none;background:var(--acc);color:#1b1410;
+      font-size:22px;font-weight:700}
+  #go.on{background:#5a3d27;color:var(--fg)}
+  #mode{font-size:42px;font-weight:800;min-height:52px}
+  .row{width:100%;max-width:420px}
+  .row label{display:flex;justify-content:space-between;font-size:14px;color:var(--mut)}
+  input[type=range]{width:100%}
+  #dbg{font:12px ui-monospace,monospace;color:var(--mut);white-space:pre;width:100%;max-width:420px}
+  .btns{display:flex;gap:10px}
+  .btns button{padding:10px 14px;border-radius:10px;border:1px solid var(--mut);background:none;color:var(--fg)}
+</style>
+</head>
+<body>
+<h1>🐴 Cheval Galop</h1>
+<button id="go">Démarrer</button>
+<div id="mode">—</div>
+
+<div class="row"><label>Sensibilité <span id="sensV"></span></label>
+  <input id="sens" type="range" min="5" max="80" value="25"></div>
+<div class="row"><label>Vitesse de passage au galop <span id="spdV"></span></label>
+  <input id="spd" type="range" min="4" max="20" value="10"></div>
+<div class="row"><label>Volume <span id="volV"></span></label>
+  <input id="vol" type="range" min="0" max="100" value="90"></div>
+
+<div class="btns">
+  <button id="tTrot">Test trot</button>
+  <button id="tGal">Test galop</button>
+</div>
+<div id="dbg"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let ctx, master, noiseBuf;
+const S = { sens:25, spd:1.0, vol:0.9 };
+function bindSlider(id, fmt, set){ const el=$(id); const f=()=>{set(+el.value); $(id+'V').textContent=fmt(+el.value)}; el.oninput=f; f(); }
+bindSlider('sens', v=>v+'°/s', v=>S.sens=v);
+bindSlider('spd',  v=>(v/10).toFixed(1)+' balanc./s', v=>S.spd=v/10);
+bindSlider('vol',  v=>v+'%', v=>{S.vol=v/100; if(master) master.gain.value=S.vol;});
+
+/* ---------- Audio : sabots synthétisés ---------- */
+function initAudio(){
+  if(ctx) return;
+  if(navigator.audioSession) try{ navigator.audioSession.type='playback'; }catch(e){}
+  ctx = new (window.AudioContext||window.webkitAudioContext)();
+  master = ctx.createGain(); master.gain.value = S.vol; master.connect(ctx.destination);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate*0.2, ctx.sampleRate);
+  const d = noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+}
+function clop(t, vel){
+  vel = Math.max(0.05, Math.min(1, vel));
+  const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+  const bp = ctx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=800+Math.random()*500; bp.Q.value=2.5;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vel,t+0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+0.07);
+  n.connect(bp).connect(g).connect(master); n.start(t); n.stop(t+0.1);
+  const o = ctx.createOscillator(); o.type='sine';
+  o.frequency.setValueAtTime(190,t); o.frequency.exponentialRampToValueAtTime(55,t+0.06);
+  const og = ctx.createGain();
+  og.gain.setValueAtTime(vel*0.9,t); og.gain.exponentialRampToValueAtTime(0.0001,t+0.09);
+  o.connect(og).connect(master); o.start(t); o.stop(t+0.1);
+}
+// Trot : 1 battue par demi-balancement (rythme binaire)
+function trotBeat(vel){ clop(ctx.currentTime+0.005, vel); }
+// Galop : 3 battues serrées + silence (ta-ga-dam), une fois par cycle complet
+function gallopBeat(period, vel){
+  const t = ctx.currentTime+0.005, gap = Math.min(0.11, Math.max(0.06, period*0.1));
+  clop(t, vel*0.8); clop(t+gap, vel*0.9); clop(t+2*gap, vel);
+}
+
+/* ---------- Détection du balancement ---------- */
+const lp=[0,0,0], energy=[0,0,0];
+let sign=0, lastPos=0, lastCross=0, periods=[], mode='—', amp=0, running=false;
+
+function onMotion(e){
+  const r = e.rotationRate; if(!r) return;
+  const v = [r.alpha||0, r.beta||0, r.gamma||0];
+  for(let i=0;i<3;i++){ lp[i]+=0.3*(v[i]-lp[i]); energy[i]=0.97*energy[i]+0.03*Math.abs(lp[i]); }
+  const dom = energy.indexOf(Math.max(...energy));   // axe principal du balancement, peu importe l'orientation du tél.
+  const s = lp[dom]; amp = energy[dom];
+  const now = performance.now()/1000, thr = S.sens;
+  const vel = Math.min(1, amp/(thr*4));
+
+  if(s > thr && sign <= 0){            // passage avant
+    sign = 1; lastCross = now;
+    if(lastPos){ const P=now-lastPos; if(P>0.25 && P<3){ periods.push(P); if(periods.length>6) periods.shift(); } }
+    lastPos = now;
+    updateMode();
+    if(mode==='GALOP') gallopBeat(avg(periods)||0.8, vel); else trotBeat(vel);
+  } else if(s < -thr && sign >= 0){    // passage arrière
+    sign = -1; lastCross = now;
+    if(mode!=='GALOP') trotBeat(vel*0.85);
+  }
+}
+const avg = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : 0;
+// Fréquence = balancements/s, moyennée sur les 3 derniers cycles. Hystérésis de 15 % pour éviter le clignotement.
+function freq(){ const r=periods.slice(-3); return r.length ? 1/avg(r) : 0; }
+function updateMode(){
+  const f = freq();
+  if(mode!=='GALOP' && periods.length>=2 && f > S.spd) mode='GALOP';
+  else if(mode==='GALOP' && f < S.spd*0.85) mode='TROT';
+  else if(mode==='—') mode='TROT';
+}
+function tick(){
+  const now = performance.now()/1000;
+  if(running && now-lastCross > 1.5){ mode='—'; periods=[]; lastPos=0; }   // arrêt
+  $('mode').textContent = running ? (mode==='—' ? '🐴 à l\'arrêt' : (mode==='GALOP'?'🏇 GALOP':'🐎 TROT')) : '—';
+  $('dbg').textContent =
+    `amplitude : ${amp.toFixed(0)} °/s\nvitesse   : ${freq().toFixed(2)} balanc./s`;
+  requestAnimationFrame(tick);
+}
+tick();
+
+/* ---------- Écran allumé ---------- */
+let lock=null;
+async function keepAwake(){ try{ lock = await navigator.wakeLock?.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && running) keepAwake(); });
+
+/* ---------- Démarrage ---------- */
+$('go').onclick = async ()=>{
+  initAudio(); await ctx.resume();
+  if(running){ running=false; window.removeEventListener('devicemotion', onMotion); lock?.release(); lock=null;
+    $('go').textContent='Démarrer'; $('go').classList.remove('on'); return; }
+  if(typeof DeviceMotionEvent!=='undefined' && DeviceMotionEvent.requestPermission){   // iPhone
+    const p = await DeviceMotionEvent.requestPermission().catch(()=>'denied');
+    if(p!=='granted'){ alert('Autorise l\'accès aux mouvements pour que ça marche.'); return; }
+  }
+  window.addEventListener('devicemotion', onMotion);
+  running=true; keepAwake();
+  $('go').textContent='Arrêter'; $('go').classList.add('on');
+};
+$('tTrot').onclick = async ()=>{ initAudio(); await ctx.resume(); for(let i=0;i<6;i++) setTimeout(()=>trotBeat(0.8), i*350); };
+$('tGal').onclick  = async ()=>{ initAudio(); await ctx.resume(); for(let i=0;i<4;i++) setTimeout(()=>gallopBeat(0.7,0.9), i*700); };
+</script>
+</body>
+</html>
